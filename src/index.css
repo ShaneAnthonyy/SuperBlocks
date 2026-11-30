@@ -1,0 +1,183 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-base: #0C1B33;
+  --color-navy-surface: #16294A;
+  --color-ice-text: #EEF1F6;
+  --color-ice-accent: #8FB4E3;
+  --color-slate-muted: #8793A8;
+}
+
+@layer base {
+  :root {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  }
+
+  body {
+    background-color: #0C1B33;
+    color: #EEF1F6;
+    overflow-x: hidden;
+    touch-action: manipulation;
+  }
+}
+
+/* Layered atmospheric canvas so frosted glass frames visibly refract light */
+.glass-backdrop {
+  background-color: #0C1B33;
+  background-image:
+    radial-gradient(65% 45% at 18% 8%, rgba(143, 180, 227, 0.24) 0%, transparent 65%),
+    radial-gradient(50% 42% at 86% 18%, rgba(143, 180, 227, 0.16) 0%, transparent 65%),
+    radial-gradient(55% 45% at 50% 92%, rgba(22, 41, 74, 0.72) 0%, transparent 72%);
+}
+
+/* Hero & 8x8 Board signature frosted glass frame */
+.glass-frame {
+  position: relative;
+  background: linear-gradient(
+    145deg,
+    rgba(238, 241, 246, 0.11) 0%,
+    rgba(22, 41, 74, 0.56) 36%,
+    rgba(12, 27, 51, 0.52) 100%
+  );
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid rgba(238, 241, 246, 0.24);
+  box-shadow:
+    0 24px 60px -16px rgba(4, 10, 22, 0.8),
+    inset 0 1.5px 0 rgba(238, 241, 246, 0.34),
+    inset 1px 0 0 rgba(238, 241, 246, 0.16),
+    inset 0 -1px 0 rgba(143, 180, 227, 0.14);
+}
+
+/* Standard glass surface for headers, trays, and section panels */
+.glass-panel {
+  background: linear-gradient(
+    150deg,
+    rgba(238, 241, 246, 0.08) 0%,
+    rgba(22, 41, 74, 0.52) 45%,
+    rgba(12, 27, 51, 0.48) 100%
+  );
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(238, 241, 246, 0.18);
+  box-shadow:
+    0 18px 44px -16px rgba(4, 10, 22, 0.7),
+    inset 0 1px 0 rgba(238, 241, 246, 0.24),
+    inset 0 -1px 0 rgba(143, 180, 227, 0.08);
+}
+
+/* Recessed smoked-glass subcards (tray items, stat boxes, chips) */
+.glass-subcard {
+  background: linear-gradient(
+    160deg,
+    rgba(238, 241, 246, 0.06) 0%,
+    rgba(12, 27, 51, 0.48) 100%
+  );
+  border: 1px solid rgba(238, 241, 246, 0.14);
+  box-shadow: inset 0 1px 0 rgba(238, 241, 246, 0.14);
+}
+
+/* Interactive frosted glass buttons */
+.glass-btn {
+  background: linear-gradient(
+    160deg,
+    rgba(238, 241, 246, 0.1) 0%,
+    rgba(22, 41, 74, 0.52) 100%
+  );
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(238, 241, 246, 0.18);
+  box-shadow:
+    0 8px 20px -10px rgba(4, 10, 22, 0.65),
+    inset 0 1px 0 rgba(238, 241, 246, 0.22);
+}
+
+.glass-btn:hover:not(:disabled) {
+  background: linear-gradient(
+    160deg,
+    rgba(143, 180, 227, 0.22) 0%,
+    rgba(22, 41, 74, 0.65) 100%
+  );
+  border-color: rgba(143, 180, 227, 0.55);
+}
+
+@keyframes block-pop {
+  0% {
+    transform: scale(0.84);
+    opacity: 0.7;
+  }
+  65% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes cell-pulse-hint {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes win-glow {
+  0%, 100% {
+    box-shadow:
+      0 24px 60px -16px rgba(4, 10, 22, 0.8),
+      inset 0 1.5px 0 rgba(238, 241, 246, 0.4),
+      0 0 0 0 rgba(143, 180, 227, 0.35);
+  }
+  50% {
+    box-shadow:
+      0 24px 60px -16px rgba(4, 10, 22, 0.85),
+      inset 0 1.5px 0 rgba(238, 241, 246, 0.5),
+      0 0 32px 6px rgba(143, 180, 227, 0.55);
+  }
+}
+
+@keyframes modal-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-block-pop {
+  animation: block-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-hint-pulse {
+  animation: cell-pulse-hint 1.2s ease-in-out infinite;
+}
+
+.animate-win-glow {
+  animation: win-glow 1.4s ease-in-out infinite;
+}
+
+.animate-modal-enter {
+  animation: modal-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-block-pop,
+  .animate-hint-pulse,
+  .animate-win-glow,
+  .animate-modal-enter {
+    animation: none;
+  }
+}
