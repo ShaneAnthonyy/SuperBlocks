@@ -2,6 +2,7 @@ import type {
   Block,
   BlockColor,
   BlockShape,
+  ColorLockNode,
   GridCoordinate,
   LevelConfig,
   Puzzle,
@@ -44,7 +45,6 @@ function selectShapesForLevel(config: LevelConfig, rng: SeededRng): BlockShape[]
 
   const chosen: BlockShape[] = [];
 
-  // For intermediate/hard levels, intentionally seed a pair of look-alike/mirror shapes
   if (config.levelNumber >= 11 && numBlocks >= 4 && rng.next() < config.complexityWeight * 0.75) {
     const validPairs = SIMILAR_SHAPE_PAIRS.filter(([a, b]) => {
       const sa = getShapeById(a);
@@ -66,7 +66,6 @@ function selectShapesForLevel(config: LevelConfig, rng: SeededRng): BlockShape[]
     const weights = pool.map((shape) => {
       const existingCount = shapeCounts.get(shape.id) ?? 0;
 
-      // Avoid repetitive mono blocks or >2 identical shapes in one puzzle
       if (shape.id === 'mono' && (existingCount >= 1 || config.levelNumber > 10)) {
         return 0.01;
       }
@@ -74,7 +73,6 @@ function selectShapesForLevel(config: LevelConfig, rng: SeededRng): BlockShape[]
         return 0.05;
       }
 
-      // Bias toward higher tier & more rotational states as complexityWeight grows
       const tierScore =
         shape.tier === 3
           ? 0.4 + config.complexityWeight * 2.4
@@ -92,7 +90,6 @@ function selectShapesForLevel(config: LevelConfig, rng: SeededRng): BlockShape[]
     shapeCounts.set(picked.id, (shapeCounts.get(picked.id) ?? 0) + 1);
   }
 
-  // Balance total cell count to stay inside [minTargetCells, maxTargetCells]
   const sortedBySizeAsc = [...pool].sort((a, b) => a.cells.length - b.cells.length);
   const sortedBySizeDesc = [...sortedBySizeAsc].reverse();
 
@@ -201,17 +198,11 @@ function countEnclosedEmptySingles(
   return holes;
 }
 
-/**
- * Solution-first placement: builds a single connected cluster of non-overlapping
- * blocks inside an 8x8 workspace, then randomly shifts the whole cluster to any
- * valid position inside the 8x8 board.
- */
 function buildConnectedSolutionCluster(
   shapes: readonly BlockShape[],
   config: LevelConfig,
   rng: SeededRng
 ): PlacedClusterItem[] | null {
-  // Place larger shapes first for reliable packing
   const orderedShapes = [...shapes].sort((a, b) => {
     if (b.cells.length !== a.cells.length) return b.cells.length - a.cells.length;
     return rng.next() - 0.5;
@@ -225,7 +216,6 @@ function buildConnectedSolutionCluster(
   let minC = GRID_SIZE;
   let maxC = -1;
 
-  // Place first shape near center so subsequent blocks can grow in any direction
   const firstShape = orderedShapes[0];
   const firstRot = rng.pick(getUniqueRotationsForShape(firstShape.id));
   const firstRel = getAbsoluteCells(firstShape.id, firstRot, { row: 0, col: 0 });
@@ -299,7 +289,7 @@ function buildConnectedSolutionCluster(
           if (overlaps) continue;
 
           const sharedEdges = countSharedEdges(absCells, occupied);
-          if (sharedEdges === 0) continue; // Keep target area 100% connected
+          if (sharedEdges === 0) continue;
 
           let nextMinR = minR;
           let nextMaxR = maxR;
@@ -317,7 +307,6 @@ function buildConnectedSolutionCluster(
           const areaGrowth = nextArea - currentArea;
           const holes = hasRemainingMono(i) ? 0 : countEnclosedEmptySingles(occupied, absCells);
 
-          // Higher compactnessWeight prefers interlocking edges and tight bounding boxes
           const score =
             sharedEdges * (1.5 + config.compactnessWeight * 3.0) -
             areaGrowth * (0.15 + config.compactnessWeight * 0.45) -
@@ -353,7 +342,6 @@ function buildConnectedSolutionCluster(
     }
   }
 
-  // Randomly translate the entire connected target area anywhere inside the 8x8 grid
   const shiftR = rng.nextInt(-minR, GRID_SIZE - 1 - maxR);
   const shiftC = rng.nextInt(-minC, GRID_SIZE - 1 - maxC);
 
@@ -377,7 +365,6 @@ function assignBlockColors(
 ): { colorsUsed: BlockColor[]; assignments: BlockColor[] } {
   const colorsUsed = rng.sample(ALL_COLORS, colorCount);
 
-  // Guarantee every selected color appears at least once
   const assignments: BlockColor[] = [...colorsUsed];
   while (assignments.length < blockCount) {
     assignments.push(rng.pick(colorsUsed));
@@ -387,6 +374,88 @@ function assignBlockColors(
     colorsUsed,
     assignments: rng.shuffle(assignments),
   };
+}
+
+/**
+ * Derives Color-Lock LED nodes directly from the verified solution so every node
+ * creates meaningful color-deduction constraints while guaranteeing 100% solvability.
+ */
+function selectColorLocks(
+  cluster: readonly PlacedClusterItem[],
+  assignments: readonly BlockColor[],
+  colorsUsed: readonly BlockColor[],
+  config: LevelConfig,
+  rng: SeededRng
+): ColorLockNode[] {
+  if (config.maxColorLocks <= 0 || config.colorCount <= 1) {
+    return [];
+  }
+
+  const maxFeasible = Math.min(config.maxColorLocks, cluster.length);
+  const minFeasible = Math.min(config.minColorLocks, maxFeasible);
+  const targetCount = rng.nextInt(minFeasible, maxFeasible);
+  if (targetCount <= 0) return [];
+
+  const locks: ColorLockNode[] = [];
+  const usedBlockIndices = new Set<number>();
+  const usedKeys = new Set<string>();
+
+  const pickCellFromBlock = (blockIdx: number): GridCoordinate | null => {
+    const item = cluster[blockIdx];
+    const ownSet = new Set(item.cells.map((c) => coordKey(c.row, c.col)));
+    const available = item.cells.filter((c) => !usedKeys.has(coordKey(c.row, c.col)));
+    if (available.length === 0) return null;
+
+    // Prefer endpoints/corners of the polyomino (1-2 internal neighbors) for stronger spatial clues
+    const scored = available.map((c) => {
+      let ownNeighbors = 0;
+      for (const [dr, dc] of ORTHO_DIRS) {
+        if (ownSet.has(coordKey(c.row + dr, c.col + dc))) ownNeighbors++;
+      }
+      const weight = ownNeighbors === 1 ? 2.4 : ownNeighbors === 2 ? 1.6 : 1.0;
+      return { cell: c, weight };
+    });
+
+    return rng.pickWeighted(
+      scored.map((s) => s.cell),
+      scored.map((s) => s.weight)
+    );
+  };
+
+  // Pass 1: Cover distinct active colors first so Color-Lock clues feel balanced
+  const shuffledColors = rng.shuffle(colorsUsed);
+  for (const color of shuffledColors) {
+    if (locks.length >= targetCount) break;
+    const candidateIndices = cluster
+      .map((_, idx) => idx)
+      .filter((idx) => assignments[idx] === color && !usedBlockIndices.has(idx));
+    if (candidateIndices.length === 0) continue;
+
+    const chosenIdx = rng.pick(candidateIndices);
+    const chosenCell = pickCellFromBlock(chosenIdx);
+    if (!chosenCell) continue;
+
+    usedBlockIndices.add(chosenIdx);
+    usedKeys.add(coordKey(chosenCell.row, chosenCell.col));
+    locks.push({ row: chosenCell.row, col: chosenCell.col, color });
+  }
+
+  // Pass 2: Fill remaining Color-Lock slots from remaining distinct blocks
+  const remainingIndices = rng.shuffle(
+    cluster.map((_, idx) => idx).filter((idx) => !usedBlockIndices.has(idx))
+  );
+  for (const idx of remainingIndices) {
+    if (locks.length >= targetCount) break;
+    const chosenCell = pickCellFromBlock(idx);
+    if (!chosenCell) continue;
+
+    usedBlockIndices.add(idx);
+    usedKeys.add(coordKey(chosenCell.row, chosenCell.col));
+    locks.push({ row: chosenCell.row, col: chosenCell.col, color: assignments[idx] });
+  }
+
+  locks.sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col));
+  return locks;
 }
 
 function pickInitialOrientation(
@@ -412,6 +481,7 @@ function buildPuzzleOnce(config: LevelConfig, seed: number): Puzzle | null {
   if (!cluster) return null;
 
   const { colorsUsed, assignments } = assignBlockColors(cluster.length, config.colorCount, rng);
+  const colorLocks = selectColorLocks(cluster, assignments, colorsUsed, config, rng);
 
   const targetCells: GridCoordinate[] = [];
   const solution: SolutionPlacement[] = [];
@@ -444,7 +514,7 @@ function buildPuzzleOnce(config: LevelConfig, seed: number): Puzzle | null {
 
   targetCells.sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col));
   const initialBlocks = rng.shuffle(unshuffledBlocks);
-  const fingerprint = computePuzzleFingerprint(targetCells, initialBlocks);
+  const fingerprint = computePuzzleFingerprint(targetCells, initialBlocks, colorLocks);
 
   return {
     id: `pzl-${config.levelNumber}-${seed.toString(36)}`,
@@ -454,14 +524,12 @@ function buildPuzzleOnce(config: LevelConfig, seed: number): Puzzle | null {
     gridSize: GRID_SIZE,
     colorsUsed,
     targetCells,
+    colorLocks,
     initialBlocks,
     solution,
   };
 }
 
-/**
- * Generates a guaranteed-solvable, validated, unique random puzzle for a given level (1..40).
- */
 export function generatePuzzleForLevel(
   levelNumber: number,
   options: GeneratePuzzleOptions = {}
@@ -487,7 +555,6 @@ export function generatePuzzleForLevel(
     }
   }
 
-  // Fallback without fingerprint exclusion if session exhausted or tight seed
   for (let attempt = 0; attempt < 40; attempt++) {
     const fallbackSeed = createSeed();
     const candidate = buildPuzzleOnce(config, fallbackSeed);

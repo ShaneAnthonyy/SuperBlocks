@@ -15,10 +15,17 @@ export interface GridCoordinate {
   col: number;
 }
 
+export interface ColorLockNode {
+  row: number;
+  col: number;
+  color: BlockColor;
+}
+
 export interface GridCell {
   row: number;
   col: number;
   isTarget: boolean;
+  requiredColor: BlockColor | null;
   occupiedByBlockId: string | null;
 }
 
@@ -58,6 +65,8 @@ export interface LevelConfig {
   maxBlocks: number;
   minTargetCells: number;
   maxTargetCells: number;
+  minColorLocks: number;
+  maxColorLocks: number;
   allowedTiers: Array<1 | 2 | 3>;
   /** 0..1 weight toward picking higher-tier / asymmetric / similar shapes */
   complexityWeight: number;
@@ -74,6 +83,8 @@ export interface Puzzle {
   colorsUsed: BlockColor[];
   /** Target cells as sorted GridCoordinate array */
   targetCells: GridCoordinate[];
+  /** Color-Lock LED nodes requiring a matching-color block on those cells */
+  colorLocks: ColorLockNode[];
   /** Initial blocks (randomized tray order & initial rotation, placedPosition = null) */
   initialBlocks: Block[];
   /** Guaranteed valid solution generated via solution-first placement */
@@ -98,6 +109,17 @@ export interface HintSuggestion {
   message: string;
 }
 
+export interface PlacementFeedbackEvent {
+  seq: number;
+  type: 'placed' | 'invalid' | 'removed' | 'rotated' | 'completed';
+  blockId?: string;
+  color?: BlockColor;
+  cells?: GridCoordinate[];
+  lockedMatches?: GridCoordinate[];
+  flowStreak: number;
+  reason?: 'out_of_bounds' | 'outside_target' | 'overlap' | 'color_mismatch';
+}
+
 export interface GameState {
   puzzle: Puzzle;
   blocks: Block[];
@@ -107,8 +129,12 @@ export interface GameState {
   elapsedSeconds: number;
   movesCount: number;
   hintsUsed: number;
+  flowStreak: number;
+  maxFlowStreak: number;
+  mistakesCount: number;
   isCompleted: boolean;
   lastPlacedBlockId: string | null;
+  lastEvent: PlacementFeedbackEvent | null;
 }
 
 export interface LevelStats {
@@ -117,6 +143,7 @@ export interface LevelStats {
   attempts: number;
   completions: number;
   bestTimeSeconds: number | null;
+  bestStars: 0 | 1 | 2 | 3;
   lastPlayedAt: string | null;
 }
 
@@ -126,7 +153,31 @@ export interface PlayerProgress {
   totalCompletedLevels: number;
   totalAttempts: number;
   soundEnabled: boolean;
+  musicEnabled: boolean;
   levelStats: Record<number, LevelStats>;
 }
 
+export interface SavedGameSession {
+  levelNumber: number;
+  puzzle: Puzzle;
+  blocks: Block[];
+  selectedBlockId: string | null;
+  moveHistory: MoveRecord[];
+  elapsedSeconds: number;
+  movesCount: number;
+  hintsUsed: number;
+  flowStreak: number;
+  maxFlowStreak: number;
+  mistakesCount: number;
+  updatedAt: string;
+}
+
+export interface SavedSessionsStore {
+  lastCampaignLevel: number | null;
+  levels: Record<number, SavedGameSession>;
+  practice: SavedGameSession | null;
+  cameraView: CameraViewMode;
+}
+
 export type AppScreen = 'home' | 'levels' | 'game';
+export type CameraViewMode = 'isometric' | 'top';

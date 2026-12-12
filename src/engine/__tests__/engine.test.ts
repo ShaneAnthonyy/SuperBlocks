@@ -273,6 +273,7 @@ describe('gameLogic & smart hint', () => {
       fingerprint: 'test',
       gridSize: 8,
       colorsUsed: ['blue' as const],
+      colorLocks: [],
       targetCells: [
         { row: 0, col: 0 },
         { row: 0, col: 1 },
@@ -311,6 +312,7 @@ describe('gameLogic & smart hint', () => {
       fingerprint: 'test-2',
       gridSize: 8,
       colorsUsed: ['red' as const],
+      colorLocks: [],
       targetCells: [
         { row: 0, col: 0 },
         { row: 0, col: 1 },
@@ -335,5 +337,82 @@ describe('gameLogic & smart hint', () => {
     const deadHint = generateSmartHint(deadEndPuzzle, deadState.blocks, 'sq1');
     expect(deadHint?.type).toBe('dead_end');
     expect(deadHint?.conflictingBlockIds).toContain('d1');
+  });
+
+  it('enforces Color-Lock LED Nodes in placement validation, solver, and multi-color generation', () => {
+    // Levels 1-10 have 0 Color-Lock LEDs; Levels 11-40 always include Color-Lock LEDs
+    const p5 = generatePuzzleForLevel(5, { seed: 777 });
+    expect(p5.colorLocks.length).toBe(0);
+
+    const p25 = generatePuzzleForLevel(25, { seed: 888 });
+    expect(p25.colorLocks.length).toBeGreaterThanOrEqual(2);
+    expect(validatePuzzle(p25, getLevelConfig(25)).valid).toBe(true);
+
+    // Deterministic Color-Lock rejection test: two dominoes (blue & red) on a 2x2 target
+    // Top row has a Blue lock at (0,0), bottom row has a Red lock at (1,0)
+    const colorLockPuzzle = {
+      id: 'test-color-lock',
+      levelNumber: 11,
+      seed: 11,
+      fingerprint: 'test-lock',
+      gridSize: 8,
+      colorsUsed: ['blue' as const, 'red' as const],
+      colorLocks: [
+        { row: 0, col: 0, color: 'blue' as const },
+        { row: 1, col: 0, color: 'red' as const },
+      ],
+      targetCells: [
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+        { row: 1, col: 0 },
+        { row: 1, col: 1 },
+      ],
+      initialBlocks: [
+        { id: 'blue-d', shapeId: 'domino', color: 'blue' as const, rotation: 0 as const, placedPosition: null },
+        { id: 'red-d', shapeId: 'domino', color: 'red' as const, rotation: 0 as const, placedPosition: null },
+      ],
+      solution: [
+        { blockId: 'blue-d', shapeId: 'domino', color: 'blue' as const, rotation: 0 as const, position: { row: 0, col: 0 } },
+        { blockId: 'red-d', shapeId: 'domino', color: 'red' as const, rotation: 0 as const, position: { row: 1, col: 0 } },
+      ],
+    };
+
+    let state = createInitialGameState(colorLockPuzzle);
+    // Placing red domino on the blue lock MUST be rejected with reason 'color_mismatch'
+    const wrongColor = placeBlockOnBoard(state, 'red-d', { row: 0, col: 0 }, 0);
+    expect(wrongColor.placed).toBe(false);
+    expect(wrongColor.reason).toBe('color_mismatch');
+    expect(wrongColor.state.mistakesCount).toBe(1);
+    expect(wrongColor.state.flowStreak).toBe(0);
+
+    // Placing blue domino vertically across (0,0) and (1,0) also violates Red lock at (1,0)
+    const verticalConflict = validatePlacement(
+      colorLockPuzzle,
+      state.blocks,
+      'blue-d',
+      { row: 0, col: 0 },
+      90
+    );
+    expect(verticalConflict.valid).toBe(false);
+    expect(verticalConflict.reason).toBe('color_mismatch');
+
+    // Solver MUST only return the unique color-lock-satisfying arrangement
+    const solved = solveRemainingPuzzle(colorLockPuzzle, state.blocks);
+    expect(solved).not.toBeNull();
+    const blueSol = solved!.find((s) => s.blockId === 'blue-d')!;
+    const redSol = solved!.find((s) => s.blockId === 'red-d')!;
+    expect(blueSol.position).toEqual({ row: 0, col: 0 });
+    expect(redSol.position).toEqual({ row: 1, col: 0 });
+
+    // Placing correctly increments Flow Streak and reports lockedMatches
+    const good1 = placeBlockOnBoard(state, 'blue-d', { row: 0, col: 0 }, 0);
+    expect(good1.placed).toBe(true);
+    expect(good1.lockedMatches).toEqual([{ row: 0, col: 0 }]);
+    expect(good1.state.flowStreak).toBe(1);
+
+    const good2 = placeBlockOnBoard(good1.state, 'red-d', { row: 1, col: 0 }, 0);
+    expect(good2.placed).toBe(true);
+    expect(good2.state.flowStreak).toBe(2);
+    expect(good2.state.isCompleted).toBe(true);
   });
 });

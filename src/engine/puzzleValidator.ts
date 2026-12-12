@@ -1,5 +1,6 @@
 import type {
   Block,
+  BlockColor,
   HintSuggestion,
   LevelConfig,
   Puzzle,
@@ -7,7 +8,7 @@ import type {
   SolutionPlacement,
 } from '../types/game';
 import { ALL_COLORS, getRequiredColorCount, GRID_SIZE } from './levels';
-import { coordKey, getAbsoluteCells, getTargetCellSet } from './gameLogic';
+import { coordKey, getAbsoluteCells, getColorLockMap, getTargetCellSet } from './gameLogic';
 import { getShapeById, getUniqueRotationsForShape } from './shapeLibrary';
 
 export interface PuzzleValidationResult {
@@ -46,7 +47,7 @@ export function isConnectedCells(cells: readonly { row: number; col: number }[])
 }
 
 /**
- * Verifies every structural, color-progression, and solvability invariant
+ * Verifies every structural, color-progression, Color-Lock LED, and solvability invariant
  * of a generated puzzle before it is shown to the player.
  */
 export function validatePuzzle(
@@ -137,7 +138,36 @@ export function validatePuzzle(
     );
   }
 
-  // Verify the internal solution strictly solves the puzzle
+  // Validate Color-Lock LED nodes
+  const seenLockCoords = new Set<string>();
+  const colorLockMap = new Map<string, BlockColor>();
+  for (const lock of puzzle.colorLocks) {
+    const key = coordKey(lock.row, lock.col);
+    if (!targetSet.has(key)) {
+      errors.push(`Color-Lock node (${lock.row}, ${lock.col}) is outside target area`);
+    }
+    if (seenLockCoords.has(key)) {
+      errors.push(`Duplicate Color-Lock node at (${lock.row}, ${lock.col})`);
+    }
+    if (!blockColorSet.has(lock.color)) {
+      errors.push(`Color-Lock color ${lock.color} is not among level's active colors`);
+    }
+    seenLockCoords.add(key);
+    colorLockMap.set(key, lock.color);
+  }
+
+  if (levelConfig) {
+    if (
+      puzzle.colorLocks.length < levelConfig.minColorLocks ||
+      puzzle.colorLocks.length > levelConfig.maxColorLocks
+    ) {
+      errors.push(
+        `Level ${puzzle.levelNumber} expected ${levelConfig.minColorLocks}..${levelConfig.maxColorLocks} Color-Lock nodes, got ${puzzle.colorLocks.length}`
+      );
+    }
+  }
+
+  // Verify the internal solution strictly solves the puzzle including all Color-Lock LEDs
   if (puzzle.solution.length !== puzzle.initialBlocks.length) {
     errors.push(
       `Solution count (${puzzle.solution.length}) does not match block count (${puzzle.initialBlocks.length})`
@@ -181,6 +211,12 @@ export function validatePuzzle(
         if (coveredBySolution.has(key)) {
           errors.push(`Solution has overlapping blocks at (${cell.row}, ${cell.col})`);
         }
+        const requiredColor = colorLockMap.get(key);
+        if (requiredColor !== undefined && requiredColor !== step.color) {
+          errors.push(
+            `Solution block ${step.blockId} (${step.color}) violates Color-Lock (${requiredColor}) at (${cell.row}, ${cell.col})`
+          );
+        }
         coveredBySolution.add(key);
       }
     }
@@ -212,8 +248,8 @@ function cellBit(row: number, col: number): bigint {
 }
 
 /**
- * Fast exact-cover backtracking solver (using 64-bit bitmasks + MRV heuristic)
- * to solve the remaining unplaced blocks from any board state.
+ * Fast exact-cover backtracking solver (64-bit bitmasks + MRV heuristic)
+ * enforcing both spatial exact-cover and Color-Lock LED constraints.
  */
 export function solveRemainingPuzzle(
   puzzle: Puzzle,
@@ -221,6 +257,7 @@ export function solveRemainingPuzzle(
   maxNodes = 25000
 ): SolutionPlacement[] | null {
   const targetSet = getTargetCellSet(puzzle);
+  const colorLockMap = getColorLockMap(puzzle);
 
   let targetMask = 0n;
   for (const cell of puzzle.targetCells) {
@@ -239,6 +276,10 @@ export function solveRemainingPuzzle(
     for (const cell of cells) {
       const key = coordKey(cell.row, cell.col);
       if (!targetSet.has(key)) return null;
+      const requiredColor = colorLockMap.get(key);
+      if (requiredColor !== undefined && requiredColor !== block.color) {
+        return null;
+      }
       const bit = cellBit(cell.row, cell.col);
       if ((occupiedMask & bit) !== 0n) return null;
       occupiedMask |= bit;
@@ -253,7 +294,7 @@ export function solveRemainingPuzzle(
     return null;
   }
 
-  // Precompute all valid placements for each unplaced block within remainingMask
+  // Precompute valid placements for each unplaced block respecting remainingMask AND colorLocks
   const placementsByBlock: BitPlacement[][] = unplaced.map((block, blockIndex) => {
     const validPlacements: BitPlacement[] = [];
     const uniqueRots = getUniqueRotationsForShape(block.shapeId);
@@ -270,10 +311,18 @@ export function solveRemainingPuzzle(
       for (let row = 0; row <= GRID_SIZE - 1 - maxR; row++) {
         for (let col = 0; col <= GRID_SIZE - 1 - maxC; col++) {
           let mask = 0n;
+          let colorConflict = false;
           for (const c of shapeCells) {
-            mask |= cellBit(row + c.row, col + c.col);
+            const ar = row + c.row;
+            const ac = col + c.col;
+            const reqColor = colorLockMap.get(coordKey(ar, ac));
+            if (reqColor !== undefined && reqColor !== block.color) {
+              colorConflict = true;
+              break;
+            }
+            mask |= cellBit(ar, ac);
           }
-          if ((mask & remainingMask) === mask) {
+          if (!colorConflict && (mask & remainingMask) === mask) {
             validPlacements.push({ blockIndex, block, rotation, row, col, mask });
           }
         }
@@ -283,12 +332,10 @@ export function solveRemainingPuzzle(
     return validPlacements;
   });
 
-  // Quick infeasibility check: every unplaced block must have >= 1 valid placement
   if (placementsByBlock.some((list) => list.length === 0)) {
     return null;
   }
 
-  // Index remaining cell bits
   const remainingCells: bigint[] = [];
   for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
     const bit = 1n << BigInt(i);
@@ -309,7 +356,6 @@ export function solveRemainingPuzzle(
       return false;
     }
 
-    // MRV: pick the uncovered cell with the fewest compatible placements
     let bestCellOptions: BitPlacement[] | null = null;
     let bestCount = Infinity;
 
@@ -327,7 +373,7 @@ export function solveRemainingPuzzle(
       }
 
       if (options.length === 0) {
-        return false; // Dead end immediately
+        return false;
       }
       if (options.length < bestCount) {
         bestCount = options.length;
@@ -364,8 +410,7 @@ export function solveRemainingPuzzle(
 }
 
 /**
- * Generates an intelligent hint respecting the player's current valid placements.
- * If the player reached a dead end, highlights conflicting placed blocks.
+ * Generates a Color-Lock-aware smart hint respecting the player's current placements.
  */
 export function generateSmartHint(
   puzzle: Puzzle,
@@ -377,7 +422,6 @@ export function generateSmartHint(
 
   const remainingSolution = solveRemainingPuzzle(puzzle, blocks);
   if (remainingSolution && remainingSolution.length > 0) {
-    // Prefer hinting the currently selected unplaced block, otherwise the largest unplaced block
     let picked = remainingSolution.find((s) => s.blockId === selectedBlockId);
     if (!picked) {
       picked = [...remainingSolution].sort(
@@ -392,11 +436,10 @@ export function generateSmartHint(
       rotation: picked.rotation,
       position: picked.position,
       cells,
-      message: `Try placing the highlighted ${getShapeById(picked.shapeId).name} block in the glowing cells.`,
+      message: `Snap the ${getShapeById(picked.shapeId).name} block into the illuminated target outline.`,
     };
   }
 
-  // Current board state cannot be completed with remaining blocks — identify misplaced blocks
   const solutionById = new Map(puzzle.solution.map((s) => [s.blockId, s]));
   const conflictingBlockIds: string[] = [];
 
@@ -424,7 +467,6 @@ export function generateSmartHint(
   return {
     type: 'dead_end',
     conflictingBlockIds,
-    message:
-      'No valid fit left from this layout. Undo or move a pulsing block back to the tray.',
+    message: 'Dead end detected — lift a pulsing block or undo to restore a valid path.',
   };
 }

@@ -674,7 +674,8 @@ export function GamePage({
           elapsedSeconds={gameState.elapsedSeconds}
           bestTimeSeconds={levelStats?.bestTimeSeconds ?? null}
           movesCount={gameState.movesCount}
-          hintsUsed={gameState.hintsUsed}
+          maxFlowStreak={gameState.maxFlowStreak}
+          earnedStars={1}
           onNextLevel={() => onSelectLevel(Math.min(40, levelNumber + 1))}
           onReplay={() => startNewGame(levelNumber)}
           onBackToLevels={onBackToLevels}

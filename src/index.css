@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-base: #0C1B33;
-  --color-navy-surface: #16294A;
-  --color-ice-text: #EEF1F6;
-  --color-ice-accent: #8FB4E3;
-  --color-slate-muted: #8793A8;
+  --color-midnight-ink: #082E43;
+  --color-midnight-deep: #052131;
+  --color-ice-blue: #C9DFEA;
+  --color-ice-bright: #EEF7FB;
+  --color-vermillion: #FF4F31;
 }
 
 @layer base {
@@ -17,139 +17,134 @@
     font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
   }
 
-  body {
-    background-color: #0C1B33;
-    color: #EEF1F6;
+  .font-mono-tech {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    background-color: #052131;
+    color: #C9DFEA;
     overflow-x: hidden;
     touch-action: manipulation;
   }
 }
 
-/* Layered atmospheric canvas so frosted glass frames visibly refract light */
-.glass-backdrop {
-  background-color: #0C1B33;
-  background-image:
-    radial-gradient(65% 45% at 18% 8%, rgba(143, 180, 227, 0.24) 0%, transparent 65%),
-    radial-gradient(50% 42% at 86% 18%, rgba(143, 180, 227, 0.16) 0%, transparent 65%),
-    radial-gradient(55% 45% at 50% 92%, rgba(22, 41, 74, 0.72) 0%, transparent 72%);
-}
-
-/* Hero & 8x8 Board signature frosted glass frame */
-.glass-frame {
-  position: relative;
+/* Submerged frosted Midnight Ink (#082E43) HUD capsule with Ice Blue (#C9DFEA) specular rim */
+.hud-capsule {
   background: linear-gradient(
-    145deg,
-    rgba(238, 241, 246, 0.11) 0%,
-    rgba(22, 41, 74, 0.56) 36%,
-    rgba(12, 27, 51, 0.52) 100%
+    165deg,
+    rgba(12, 58, 84, 0.72) 0%,
+    rgba(8, 46, 67, 0.84) 100%
   );
-  backdrop-filter: blur(22px) saturate(145%);
-  -webkit-backdrop-filter: blur(22px) saturate(145%);
-  border: 1px solid rgba(238, 241, 246, 0.24);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border: 1px solid rgba(201, 223, 234, 0.2);
   box-shadow:
-    0 24px 60px -16px rgba(4, 10, 22, 0.8),
-    inset 0 1.5px 0 rgba(238, 241, 246, 0.34),
-    inset 1px 0 0 rgba(238, 241, 246, 0.16),
-    inset 0 -1px 0 rgba(143, 180, 227, 0.14);
+    0 14px 36px -12px rgba(2, 16, 25, 0.82),
+    inset 0 1px 0 rgba(201, 223, 234, 0.24);
 }
 
-/* Standard glass surface for headers, trays, and section panels */
-.glass-panel {
+/* Precision anodized Midnight Ink hardware keycap */
+.hw-key {
   background: linear-gradient(
-    150deg,
-    rgba(238, 241, 246, 0.08) 0%,
-    rgba(22, 41, 74, 0.52) 45%,
-    rgba(12, 27, 51, 0.48) 100%
+    180deg,
+    rgba(14, 67, 96, 0.82) 0%,
+    rgba(8, 46, 67, 0.92) 100%
   );
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid rgba(238, 241, 246, 0.18);
+  border: 1px solid rgba(201, 223, 234, 0.18);
   box-shadow:
-    0 18px 44px -16px rgba(4, 10, 22, 0.7),
-    inset 0 1px 0 rgba(238, 241, 246, 0.24),
-    inset 0 -1px 0 rgba(143, 180, 227, 0.08);
+    0 3px 0 rgba(3, 21, 32, 0.88),
+    0 8px 18px -8px rgba(3, 21, 32, 0.72),
+    inset 0 1px 0 rgba(201, 223, 234, 0.22);
+  transition: transform 110ms ease, box-shadow 110ms ease, border-color 140ms ease, background 140ms ease;
 }
 
-/* Recessed smoked-glass subcards (tray items, stat boxes, chips) */
-.glass-subcard {
+.hw-key:hover:not(:disabled) {
+  border-color: rgba(201, 223, 234, 0.55);
   background: linear-gradient(
-    160deg,
-    rgba(238, 241, 246, 0.06) 0%,
-    rgba(12, 27, 51, 0.48) 100%
+    180deg,
+    rgba(20, 84, 118, 0.88) 0%,
+    rgba(10, 56, 80, 0.95) 100%
   );
-  border: 1px solid rgba(238, 241, 246, 0.14);
-  box-shadow: inset 0 1px 0 rgba(238, 241, 246, 0.14);
 }
 
-/* Interactive frosted glass buttons */
-.glass-btn {
-  background: linear-gradient(
-    160deg,
-    rgba(238, 241, 246, 0.1) 0%,
-    rgba(22, 41, 74, 0.52) 100%
-  );
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(238, 241, 246, 0.18);
+.hw-key:active:not(:disabled) {
+  transform: translateY(2px);
   box-shadow:
-    0 8px 20px -10px rgba(4, 10, 22, 0.65),
-    inset 0 1px 0 rgba(238, 241, 246, 0.22);
+    0 1px 0 rgba(3, 21, 32, 0.92),
+    inset 0 1px 0 rgba(201, 223, 234, 0.14);
 }
 
-.glass-btn:hover:not(:disabled) {
+/* Primary Ice Blue (#C9DFEA) tactile hardware keycap with Midnight Ink (#082E43) lettering */
+.hw-key-primary {
+  background: linear-gradient(180deg, #dcecf4 0%, #c9dfea 100%);
+  color: #082e43;
+  border: 1px solid rgba(238, 247, 251, 0.72);
+  box-shadow:
+    0 3px 0 #4d788f,
+    0 10px 24px -6px rgba(201, 223, 234, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: transform 110ms ease, box-shadow 110ms ease, filter 140ms ease;
+}
+
+.hw-key-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.hw-key-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 #4d788f,
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+/* Signature Vermillion (#FF4F31) Hint tactile hardware keycap */
+.hw-key-hint {
   background: linear-gradient(
-    160deg,
-    rgba(143, 180, 227, 0.22) 0%,
-    rgba(22, 41, 74, 0.65) 100%
+    180deg,
+    rgba(255, 79, 49, 0.22) 0%,
+    rgba(8, 46, 67, 0.9) 100%
   );
-  border-color: rgba(143, 180, 227, 0.55);
+  border: 1px solid rgba(255, 79, 49, 0.55);
+  box-shadow:
+    0 3px 0 rgba(56, 17, 12, 0.85),
+    0 8px 20px -8px rgba(255, 79, 49, 0.4),
+    inset 0 1px 0 rgba(255, 160, 140, 0.32);
+  transition: transform 110ms ease, box-shadow 110ms ease, border-color 140ms ease, background 140ms ease;
 }
 
-@keyframes block-pop {
-  0% {
-    transform: scale(0.84);
-    opacity: 0.7;
-  }
-  65% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
+.hw-key-hint:hover:not(:disabled) {
+  border-color: #ff4f31;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 79, 49, 0.34) 0%,
+    rgba(12, 54, 78, 0.94) 100%
+  );
 }
 
-@keyframes cell-pulse-hint {
-  0%, 100% {
-    opacity: 0.55;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
+.hw-key-hint:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(56, 17, 12, 0.9);
 }
 
-@keyframes win-glow {
-  0%, 100% {
-    box-shadow:
-      0 24px 60px -16px rgba(4, 10, 22, 0.8),
-      inset 0 1.5px 0 rgba(238, 241, 246, 0.4),
-      0 0 0 0 rgba(143, 180, 227, 0.35);
-  }
-  50% {
-    box-shadow:
-      0 24px 60px -16px rgba(4, 10, 22, 0.85),
-      inset 0 1.5px 0 rgba(238, 241, 246, 0.5),
-      0 0 32px 6px rgba(143, 180, 227, 0.55);
-  }
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @keyframes modal-enter {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(16px) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -157,26 +152,11 @@
   }
 }
 
-.animate-block-pop {
-  animation: block-pop 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.animate-hint-pulse {
-  animation: cell-pulse-hint 1.2s ease-in-out infinite;
-}
-
-.animate-win-glow {
-  animation: win-glow 1.4s ease-in-out infinite;
-}
-
 .animate-modal-enter {
-  animation: modal-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: modal-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-block-pop,
-  .animate-hint-pulse,
-  .animate-win-glow,
   .animate-modal-enter {
     animation: none;
   }

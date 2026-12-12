@@ -1,5 +1,7 @@
 import type {
   Block,
+  BlockColor,
+  ColorLockNode,
   GameState,
   GridCell,
   GridCoordinate,
@@ -9,6 +11,13 @@ import type {
 } from '../types/game';
 import { GRID_SIZE } from './levels';
 import { getRotatedShapeCells, rotateDirectionClockwise } from './shapeLibrary';
+
+let feedbackSeq = 0;
+
+function nextEventSeq(): number {
+  feedbackSeq += 1;
+  return feedbackSeq;
+}
 
 export function coordKey(row: number, col: number): string {
   return `${row},${col}`;
@@ -33,6 +42,14 @@ export function getTargetCellSet(puzzle: Puzzle): Set<string> {
   return set;
 }
 
+export function getColorLockMap(puzzle: Puzzle): Map<string, BlockColor> {
+  const map = new Map<string, BlockColor>();
+  for (const lock of puzzle.colorLocks) {
+    map.set(coordKey(lock.row, lock.col), lock.color);
+  }
+  return map;
+}
+
 export function getOccupiedCellMap(
   blocks: readonly Block[],
   excludeBlockId?: string
@@ -50,9 +67,10 @@ export function getOccupiedCellMap(
 
 export interface PlacementValidationResult {
   valid: boolean;
-  reason?: 'out_of_bounds' | 'outside_target' | 'overlap';
+  reason?: 'out_of_bounds' | 'outside_target' | 'overlap' | 'color_mismatch';
   cells: GridCoordinate[];
   invalidCells: GridCoordinate[];
+  lockedMatches: GridCoordinate[];
 }
 
 export function validatePlacement(
@@ -64,15 +82,23 @@ export function validatePlacement(
 ): PlacementValidationResult {
   const block = blocks.find((b) => b.id === blockId);
   if (!block) {
-    return { valid: false, reason: 'out_of_bounds', cells: [], invalidCells: [] };
+    return {
+      valid: false,
+      reason: 'out_of_bounds',
+      cells: [],
+      invalidCells: [],
+      lockedMatches: [],
+    };
   }
 
   const rotation = rotationOverride ?? block.rotation;
   const cells = getAbsoluteCells(block.shapeId, rotation, position);
   const targetSet = getTargetCellSet(puzzle);
+  const colorLockMap = getColorLockMap(puzzle);
   const occupiedMap = getOccupiedCellMap(blocks, blockId);
 
   const invalidCells: GridCoordinate[] = [];
+  const lockedMatches: GridCoordinate[] = [];
   let reason: PlacementValidationResult['reason'];
 
   for (const cell of cells) {
@@ -97,6 +123,17 @@ export function validatePlacement(
     if (occupiedMap.has(key)) {
       invalidCells.push(cell);
       reason ??= 'overlap';
+      continue;
+    }
+
+    const requiredColor = colorLockMap.get(key);
+    if (requiredColor !== undefined) {
+      if (requiredColor !== block.color) {
+        invalidCells.push(cell);
+        reason ??= 'color_mismatch';
+      } else {
+        lockedMatches.push(cell);
+      }
     }
   }
 
@@ -105,11 +142,13 @@ export function validatePlacement(
     reason,
     cells,
     invalidCells,
+    lockedMatches,
   };
 }
 
 export function getGridCells(puzzle: Puzzle, blocks: readonly Block[]): GridCell[][] {
   const targetSet = getTargetCellSet(puzzle);
+  const colorLockMap = getColorLockMap(puzzle);
   const occupiedMap = getOccupiedCellMap(blocks);
   const size = puzzle.gridSize || GRID_SIZE;
 
@@ -122,6 +161,7 @@ export function getGridCells(puzzle: Puzzle, blocks: readonly Block[]): GridCell
         row,
         col,
         isTarget: targetSet.has(key),
+        requiredColor: colorLockMap.get(key) ?? null,
         occupiedByBlockId: occupiedMap.get(key) ?? null,
       });
     }
@@ -145,12 +185,30 @@ export function getFilledTargetCount(puzzle: Puzzle, blocks: readonly Block[]): 
   return filled.size;
 }
 
+export function getSatisfiedColorLockCount(puzzle: Puzzle, blocks: readonly Block[]): number {
+  if (puzzle.colorLocks.length === 0) return 0;
+  const colorLockMap = getColorLockMap(puzzle);
+  const satisfied = new Set<string>();
+
+  for (const block of blocks) {
+    if (!block.placedPosition) continue;
+    for (const cell of getAbsoluteCells(block.shapeId, block.rotation, block.placedPosition)) {
+      const key = coordKey(cell.row, cell.col);
+      if (colorLockMap.get(key) === block.color) {
+        satisfied.add(key);
+      }
+    }
+  }
+  return satisfied.size;
+}
+
 export function checkWinCondition(puzzle: Puzzle, blocks: readonly Block[]): boolean {
   if (blocks.length !== puzzle.initialBlocks.length || blocks.length === 0) {
     return false;
   }
 
   const targetSet = getTargetCellSet(puzzle);
+  const colorLockMap = getColorLockMap(puzzle);
   const covered = new Set<string>();
 
   for (const block of blocks) {
@@ -171,6 +229,10 @@ export function checkWinCondition(puzzle: Puzzle, blocks: readonly Block[]): boo
       if (!targetSet.has(key) || covered.has(key)) {
         return false;
       }
+      const requiredColor = colorLockMap.get(key);
+      if (requiredColor !== undefined && requiredColor !== block.color) {
+        return false;
+      }
       covered.add(key);
     }
   }
@@ -178,9 +240,25 @@ export function checkWinCondition(puzzle: Puzzle, blocks: readonly Block[]): boo
   return covered.size === targetSet.size;
 }
 
+export function computeMasteryStars(
+  hintsUsed: number,
+  mistakesCount: number,
+  movesCount: number,
+  blockCount: number
+): 1 | 2 | 3 {
+  if (hintsUsed === 0 && mistakesCount === 0 && movesCount <= blockCount + 1) {
+    return 3;
+  }
+  if (hintsUsed === 0 || (hintsUsed <= 1 && mistakesCount <= 2)) {
+    return 2;
+  }
+  return 1;
+}
+
 export function computePuzzleFingerprint(
   targetCells: readonly GridCoordinate[],
-  blocks: readonly Pick<Block, 'shapeId' | 'color'>[]
+  blocks: readonly Pick<Block, 'shapeId' | 'color'>[],
+  colorLocks: readonly ColorLockNode[] = []
 ): string {
   const sortedTargets = [...targetCells]
     .sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col))
@@ -192,7 +270,12 @@ export function computePuzzleFingerprint(
     .sort()
     .join('|');
 
-  return `${sortedTargets}#${sortedPieces}`;
+  const sortedLocks = [...colorLocks]
+    .sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col))
+    .map((l) => `${l.row},${l.col}:${l.color}`)
+    .join(';');
+
+  return `${sortedTargets}#${sortedPieces}#${sortedLocks}`;
 }
 
 export function cloneBlocks(blocks: readonly Block[]): Block[] {
@@ -213,8 +296,12 @@ export function createInitialGameState(puzzle: Puzzle): GameState {
     elapsedSeconds: 0,
     movesCount: 0,
     hintsUsed: 0,
+    flowStreak: 0,
+    maxFlowStreak: 0,
+    mistakesCount: 0,
     isCompleted: false,
     lastPlacedBlockId: null,
+    lastEvent: null,
   };
 }
 
@@ -222,6 +309,7 @@ export interface PlaceBlockResult {
   state: GameState;
   placed: boolean;
   reason?: PlacementValidationResult['reason'];
+  lockedMatches: GridCoordinate[];
 }
 
 export function placeBlockOnBoard(
@@ -232,13 +320,31 @@ export function placeBlockOnBoard(
 ): PlaceBlockResult {
   const targetBlock = state.blocks.find((b) => b.id === blockId);
   if (!targetBlock) {
-    return { state, placed: false, reason: 'out_of_bounds' };
+    return { state, placed: false, reason: 'out_of_bounds', lockedMatches: [] };
   }
 
   const nextRotation = rotationOverride ?? targetBlock.rotation;
   const check = validatePlacement(state.puzzle, state.blocks, blockId, position, nextRotation);
   if (!check.valid) {
-    return { state, placed: false, reason: check.reason };
+    return {
+      placed: false,
+      reason: check.reason,
+      lockedMatches: [],
+      state: {
+        ...state,
+        flowStreak: 0,
+        mistakesCount: state.mistakesCount + 1,
+        lastEvent: {
+          seq: nextEventSeq(),
+          type: 'invalid',
+          blockId,
+          color: targetBlock.color,
+          cells: check.invalidCells,
+          flowStreak: 0,
+          reason: check.reason,
+        },
+      },
+    };
   }
 
   // No-op if placed at exact same spot & rotation
@@ -248,7 +354,7 @@ export function placeBlockOnBoard(
     targetBlock.placedPosition.col === position.col &&
     targetBlock.rotation === nextRotation
   ) {
-    return { state, placed: true };
+    return { state, placed: true, lockedMatches: check.lockedMatches };
   }
 
   const move: MoveRecord = {
@@ -267,9 +373,12 @@ export function placeBlockOnBoard(
 
   const isCompleted = checkWinCondition(state.puzzle, nextBlocks);
   const nextUnplaced = nextBlocks.find((b) => b.placedPosition === null);
+  const nextFlowStreak = state.flowStreak + 1;
+  const nextMaxFlowStreak = Math.max(state.maxFlowStreak, nextFlowStreak);
 
   return {
     placed: true,
+    lockedMatches: check.lockedMatches,
     state: {
       ...state,
       blocks: nextBlocks,
@@ -277,8 +386,19 @@ export function placeBlockOnBoard(
       moveHistory: [...state.moveHistory, move],
       activeHint: null,
       movesCount: state.movesCount + 1,
+      flowStreak: nextFlowStreak,
+      maxFlowStreak: nextMaxFlowStreak,
       isCompleted,
       lastPlacedBlockId: blockId,
+      lastEvent: {
+        seq: nextEventSeq(),
+        type: isCompleted ? 'completed' : 'placed',
+        blockId,
+        color: targetBlock.color,
+        cells: check.cells,
+        lockedMatches: check.lockedMatches,
+        flowStreak: nextFlowStreak,
+      },
     },
   };
 }
@@ -307,8 +427,16 @@ export function removeBlockToTray(state: GameState, blockId: string): GameState 
     selectedBlockId: blockId,
     moveHistory: [...state.moveHistory, move],
     activeHint: null,
+    flowStreak: 0,
     isCompleted: false,
     lastPlacedBlockId: null,
+    lastEvent: {
+      seq: nextEventSeq(),
+      type: 'removed',
+      blockId,
+      color: targetBlock.color,
+      flowStreak: 0,
+    },
   };
 }
 
@@ -318,7 +446,6 @@ export function rotateBlockInState(state: GameState, blockId: string): GameState
 
   const nextRotation = rotateDirectionClockwise(targetBlock.rotation);
 
-  // Block is in tray: rotate freely without cluttering board placement undo stack
   if (!targetBlock.placedPosition) {
     const nextBlocks = state.blocks.map((b) =>
       b.id === blockId ? { ...b, rotation: nextRotation } : b
@@ -327,11 +454,16 @@ export function rotateBlockInState(state: GameState, blockId: string): GameState
       ...state,
       blocks: nextBlocks,
       selectedBlockId: blockId,
+      lastEvent: {
+        seq: nextEventSeq(),
+        type: 'rotated',
+        blockId,
+        color: targetBlock.color,
+        flowStreak: state.flowStreak,
+      },
     };
   }
 
-  // Block is placed on board: try rotating in place (or slight neighbor nudge),
-  // otherwise lift it back to the tray rotated so the player can immediately place it.
   const basePos = targetBlock.placedPosition;
   const candidateOffsets: readonly GridCoordinate[] = [
     { row: 0, col: 0 },
@@ -343,10 +475,15 @@ export function rotateBlockInState(state: GameState, blockId: string): GameState
   ];
 
   let fitPos: GridCoordinate | null = null;
+  let fitCells: GridCoordinate[] = [];
+  let lockedMatches: GridCoordinate[] = [];
   for (const offset of candidateOffsets) {
     const pos = { row: basePos.row + offset.row, col: basePos.col + offset.col };
-    if (validatePlacement(state.puzzle, state.blocks, blockId, pos, nextRotation).valid) {
+    const check = validatePlacement(state.puzzle, state.blocks, blockId, pos, nextRotation);
+    if (check.valid) {
       fitPos = pos;
+      fitCells = check.cells;
+      lockedMatches = check.lockedMatches;
       break;
     }
   }
@@ -374,6 +511,15 @@ export function rotateBlockInState(state: GameState, blockId: string): GameState
     movesCount: state.movesCount + 1,
     isCompleted,
     lastPlacedBlockId: fitPos ? blockId : null,
+    lastEvent: {
+      seq: nextEventSeq(),
+      type: isCompleted ? 'completed' : fitPos ? 'placed' : 'removed',
+      blockId,
+      color: targetBlock.color,
+      cells: fitPos ? fitCells : undefined,
+      lockedMatches,
+      flowStreak: fitPos ? state.flowStreak : 0,
+    },
   };
 }
 
@@ -399,8 +545,15 @@ export function undoLastMove(state: GameState): GameState {
     selectedBlockId: lastMove.blockId,
     moveHistory: nextHistory,
     activeHint: null,
+    flowStreak: 0,
     isCompleted: checkWinCondition(state.puzzle, nextBlocks),
     lastPlacedBlockId: null,
+    lastEvent: {
+      seq: nextEventSeq(),
+      type: 'removed',
+      blockId: lastMove.blockId,
+      flowStreak: 0,
+    },
   };
 }
 
@@ -413,7 +566,9 @@ export function resetCurrentPuzzle(state: GameState): GameState {
     moveHistory: [],
     activeHint: null,
     movesCount: 0,
+    flowStreak: 0,
     isCompleted: false,
     lastPlacedBlockId: null,
+    lastEvent: null,
   };
 }
